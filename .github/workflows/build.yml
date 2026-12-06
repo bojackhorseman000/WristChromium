@@ -1,0 +1,47 @@
+name: Build Wear OS Chromium APK
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Watch ABI
+        type: choice
+        options:
+          - arm64
+          - arm
+        default: arm64
+permissions:
+  contents: read
+jobs:
+  build:
+    # Never run untrusted public-repository code on a private machine.
+    if: github.event.repository.private == true && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, chromium-builder]
+    timeout-minutes: 1440
+    env:
+      ARCH: ${{ inputs.architecture }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check preconfigured Chromium environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${CHROMIUM_SRC:?Set CHROMIUM_SRC in the runner service environment}"
+          test -f "$CHROMIUM_SRC/BUILD.gn"
+          command -v gn
+          command -v autoninja
+          git -C "$CHROMIUM_SRC" rev-parse HEAD
+          df -h "$CHROMIUM_SRC"
+      - name: Test patch and compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -v
+          bash build.sh "$CHROMIUM_SRC" "$ARCH"
+          mkdir -p artifacts
+          cp "$CHROMIUM_SRC/out/Wrist-$ARCH/apks/"*.apk artifacts/
+          git -C "$CHROMIUM_SRC" rev-parse HEAD > artifacts/chromium-revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WristChromium-${{ inputs.architecture }}
+          path: artifacts/
+          if-no-files-found: error
